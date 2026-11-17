@@ -622,7 +622,9 @@ export class QuickbooksClient {
       return this.authInFlight;
     }
 
-    this.authInFlight = (async () => {
+    // Assign the promise before work starts: a valid token takes the synchronous
+    // path, whose finally must not clear the guard before this assignment.
+    this.authInFlight = Promise.resolve().then(async () => {
       try {
         if (!this.refreshToken || !this.realmId) {
           await this.startOAuthFlow();
@@ -684,7 +686,7 @@ export class QuickbooksClient {
       } finally {
         this.authInFlight = undefined;
       }
-    })();
+    });
 
     return this.authInFlight;
   }

@@ -50,6 +50,29 @@ describe('QuickBooks connection safety', () => {
     expect(mocks.exchange).not.toHaveBeenCalled();
   });
 
+  it('refreshes after expiry even when an earlier call reused a valid token', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      mocks.refresh
+        .mockResolvedValueOnce({ token: { access_token: 'first-access', expires_in: 3600 } })
+        .mockResolvedValueOnce({ token: { access_token: 'renewed-access', expires_in: 3600 } });
+      const request = vi.fn().mockImplementation(async () => new Response('{}', { status: 200 }));
+      vi.stubGlobal('fetch', request);
+      const client = new QuickbooksClient();
+
+      await client.getReport('TrialBalance');
+      await client.getReport('TrialBalance');
+      expect(mocks.refresh).toHaveBeenCalledTimes(1);
+
+      vi.setSystemTime(Date.now() + 60 * 60 * 1000);
+      await Promise.all([client.getReport('TrialBalance'), client.getReport('TrialBalance')]);
+      expect(mocks.refresh).toHaveBeenCalledTimes(2);
+      for (const call of request.mock.calls.slice(2)) {
+        expect(call[1].headers.Authorization).toBe('Bearer renewed-access');
+      }
+    } finally { vi.useRealTimers(); }
+  });
+
   it('persists a successful authorization without logging credentials', async () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
